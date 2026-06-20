@@ -1,0 +1,1329 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0">
+<title>FUEL — 栄養管理</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;600;700&display=swap');
+
+  :root {
+    --bg: #0B0E14;
+    --surface: #13161F;
+    --surface2: #1A1E2A;
+    --border: #252A38;
+    --accent: #22D3A5;
+    --accent-dim: rgba(34,211,165,0.12);
+    --warn: #F59E0B;
+    --danger: #EF4444;
+    --text: #E8ECF4;
+    --muted: #6B7280;
+    --p-color: #60A5FA;
+    --f-color: #FB923C;
+    --c-color: #A78BFA;
+    --w-color: #38BDF8;
+  }
+
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'Inter', sans-serif;
+    min-height: 100vh;
+    padding-bottom: 2rem;
+    max-width: 480px;
+    margin: 0 auto;
+  }
+
+  .mono { font-family: 'JetBrains Mono', monospace; }
+
+  /* Big calorie ring */
+  .cal-ring-wrap { position: relative; width: 130px; height: 130px; flex-shrink: 0; }
+  .cal-ring-wrap svg { transform: rotate(-90deg); }
+
+  /* Progress bar */
+  .bar-track { background: var(--border); border-radius: 999px; height: 6px; overflow: hidden; }
+  .bar-fill { height: 100%; border-radius: 999px; transition: width 0.5s cubic-bezier(.4,0,.2,1); }
+
+  /* Quick button — compact */
+  .quick-btn {
+    background: var(--surface2);
+    border: 1.5px solid var(--border);
+    border-radius: 12px;
+    padding: 8px 10px;
+    cursor: pointer;
+    transition: all 0.15s;
+    touch-action: manipulation;
+    user-select: none;
+    position: relative;
+    overflow: hidden;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 48px;
+  }
+  .quick-btn:active { transform: scale(0.97); background: var(--accent-dim); border-color: var(--accent); }
+
+  /* Today check badge on quick btn */
+  .today-check {
+    position: absolute; top: 4px; right: 4px;
+    background: var(--accent); color: #000; font-size: 8px; font-weight: 800;
+    border-radius: 999px; width: 15px; height: 15px;
+    display: flex; align-items: center; justify-content: center;
+    opacity: 0; transform: scale(0);
+    transition: all 0.2s;
+    pointer-events: none;
+  }
+  .quick-btn.today .today-check { opacity: 1; transform: scale(1); }
+  .quick-btn.today { border-color: rgba(34,211,165,0.35); }
+
+  /* Drag handle */
+  .drag-handle-icon {
+    cursor: grab;
+    touch-action: none;
+    color: var(--border);
+    flex-shrink: 0;
+    padding: 2px;
+  }
+  .drag-handle-icon:active { cursor: grabbing; }
+  .dragging { opacity: 0.4; }
+  .drag-over { border-color: var(--accent) !important; background: var(--accent-dim) !important; }
+
+  /* Input */
+  .inp {
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    color: var(--text);
+    padding: 10px 12px;
+    font-size: 14px;
+    width: 100%;
+    outline: none;
+    transition: border-color 0.15s;
+  }
+  .inp:focus { border-color: var(--accent); }
+  .inp::placeholder { color: var(--muted); }
+
+  /* Section header */
+  .sec-label {
+    font-size: 11px; font-weight: 700; letter-spacing: 0.12em;
+    text-transform: uppercase; color: var(--muted);
+  }
+
+  /* Toast */
+  #toast {
+    position: fixed; bottom: 80px; left: 50%; transform: translateX(-50%) translateY(20px);
+    background: var(--accent); color: #000;
+    padding: 8px 18px; border-radius: 999px;
+    font-size: 13px; font-weight: 600;
+    opacity: 0; transition: all 0.3s;
+    pointer-events: none; z-index: 200;
+    white-space: nowrap;
+  }
+  #toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+
+  /* Modal overlay */
+  .modal-bg {
+    position: fixed; inset: 0; background: rgba(0,0,0,0.75);
+    display: flex; align-items: flex-end; justify-content: center;
+    z-index: 50; opacity: 0; pointer-events: none;
+    transition: opacity 0.2s;
+  }
+  .modal-bg.open { opacity: 1; pointer-events: auto; }
+  .modal-sheet {
+    background: var(--surface); border-radius: 20px 20px 0 0;
+    padding: 20px 16px 40px;
+    width: 100%; max-width: 480px;
+    transform: translateY(100%);
+    transition: transform 0.3s cubic-bezier(.4,0,.2,1);
+    max-height: 90vh;
+    overflow-y: auto;
+  }
+  .modal-bg.open .modal-sheet { transform: translateY(0); }
+
+  /* History item — slide in from top */
+  .hist-item {
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 11px 13px;
+    display: flex; align-items: center; gap: 10px;
+    animation: slideDown 0.2s ease;
+  }
+  @keyframes slideDown {
+    from { opacity: 0; transform: translateY(-6px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+
+  /* Scrollbar */
+  ::-webkit-scrollbar { width: 4px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 2px; }
+
+  /* Stepper */
+  .num-stepper { display: flex; align-items: center; gap: 6px; }
+  .step-btn {
+    width: 36px; height: 36px; border-radius: 10px;
+    background: var(--surface2); border: 1px solid var(--border);
+    color: var(--text); font-size: 18px; font-weight: 600;
+    display: flex; align-items: center; justify-content: center;
+    cursor: pointer; flex-shrink: 0;
+    transition: all 0.1s;
+  }
+  .step-btn:active { background: var(--accent-dim); border-color: var(--accent); }
+
+  /* Sort mode banner */
+  #sort-banner {
+    display: none;
+    background: rgba(34,211,165,0.15);
+    border: 1px solid rgba(34,211,165,0.4);
+    border-radius: 10px;
+    padding: 8px 12px;
+    font-size: 12px;
+    color: var(--accent);
+    text-align: center;
+    margin-bottom: 10px;
+  }
+  #sort-banner.visible { display: block; }
+
+  /* Category block */
+  .cat-block {
+    margin-bottom: 10px;
+    border-radius: 14px;
+    transition: all 0.15s;
+  }
+  .cat-block.cat-drag-over {
+    background: var(--accent-dim);
+    outline: 1.5px dashed var(--accent);
+  }
+  .cat-header {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 2px 2px 6px 2px;
+  }
+  .cat-name {
+    font-size: 12px; font-weight: 700; color: var(--text);
+    display: flex; align-items: center; gap: 5px;
+  }
+  .cat-name-input {
+    background: transparent; border: none; outline: none;
+    font-size: 12px; font-weight: 700; color: var(--text);
+    border-bottom: 1px dashed var(--border);
+    padding: 0 2px; width: 110px;
+  }
+  .cat-count {
+    font-size: 10px; color: var(--muted); font-weight: 500;
+  }
+  .cat-del-btn {
+    width: 20px; height: 20px; border-radius: 999px;
+    display: flex; align-items: center; justify-content: center;
+    color: var(--danger); background: rgba(239,68,68,0.1);
+    font-size: 11px; flex-shrink: 0; cursor: pointer;
+  }
+  .cat-drop-zone {
+    min-height: 30px;
+    border-radius: 10px;
+  }
+  .add-cat-btn {
+    width: 100%;
+    border: 1.5px dashed var(--border);
+    border-radius: 12px;
+    padding: 10px;
+    text-align: center;
+    font-size: 12px;
+    color: var(--muted);
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 0.15s;
+  }
+  .add-cat-btn:active { border-color: var(--accent); color: var(--accent); }
+
+  /* Note pill under name in quick btn */
+  .quick-note {
+    font-size: 10px;
+    color: var(--muted);
+    line-height: 1.2;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  /* One-tap instant-add button (base amount) bottom-right of tile */
+  .instant-add-btn {
+    position: absolute;
+    bottom: 4px;
+    right: 4px;
+    width: 20px;
+    height: 20px;
+    border-radius: 999px;
+    background: var(--accent-dim);
+    border: 1px solid rgba(34,211,165,0.4);
+    color: var(--accent);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 13px;
+    font-weight: 800;
+    line-height: 1;
+    flex-shrink: 0;
+    z-index: 2;
+    transition: all 0.12s;
+  }
+  .instant-add-btn:active {
+    background: var(--accent);
+    color: #000;
+    transform: scale(0.9);
+  }
+</style>
+</head>
+<body>
+
+<!-- HEADER -->
+<div style="background:var(--surface); border-bottom:1px solid var(--border);" class="sticky top-0 z-40 px-4 py-3">
+  <div class="flex items-center justify-between">
+    <div>
+      <div class="mono text-xs font-700" style="color:var(--accent); letter-spacing:0.15em;">FUEL</div>
+      <div id="today-label" class="text-xs" style="color:var(--muted);"></div>
+    </div>
+    <button onclick="openGoalModal()" class="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-600" style="background:var(--surface2);border:1px solid var(--border);color:var(--muted);">
+      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><circle cx="12" cy="12" r="3"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14M4.93 4.93a10 10 0 0 0 0 14.14"/></svg>
+      目標設定
+    </button>
+  </div>
+</div>
+
+<!-- CALORIE SUMMARY -->
+<div class="px-4 pt-5 pb-4">
+  <div style="background:var(--surface); border:1px solid var(--border); border-radius:18px; padding:20px 16px;">
+    <div class="flex items-center gap-4">
+      <div class="cal-ring-wrap">
+        <svg viewBox="0 0 130 130" xmlns="http://www.w3.org/2000/svg">
+          <circle fill="none" stroke="var(--border)" stroke-width="10" cx="65" cy="65" r="56"/>
+          <circle id="cal-ring" fill="none" stroke="var(--accent)" stroke-width="10" stroke-linecap="round"
+            cx="65" cy="65" r="56"
+            stroke-dasharray="351.86" stroke-dashoffset="351.86"
+            style="transition:stroke-dashoffset 0.6s cubic-bezier(.4,0,.2,1);"/>
+        </svg>
+        <div style="position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;">
+          <div id="cal-display" class="mono font-bold" style="font-size:22px;line-height:1;">0</div>
+          <div class="text-xs" style="color:var(--muted);margin-top:2px;">kcal</div>
+          <div id="cal-pct" class="mono text-xs font-600" style="color:var(--accent);margin-top:1px;">0%</div>
+        </div>
+      </div>
+      <div class="flex-1 min-w-0">
+        <div class="flex items-baseline gap-1.5 mb-1">
+          <span id="cal-remain" class="mono font-bold text-lg" style="color:var(--accent);">3500</span>
+          <span id="cal-remain-label" class="text-xs" style="color:var(--muted);">kcal 残り</span>
+        </div>
+        <div class="bar-track mb-3">
+          <div id="cal-bar" class="bar-fill" style="background:var(--accent);width:0%;"></div>
+        </div>
+        <div class="space-y-2">
+          <div>
+            <div class="flex justify-between items-baseline mb-1">
+              <span class="text-xs font-600" style="color:var(--p-color);">P タンパク質</span>
+              <span id="p-val" class="mono text-xs font-600" style="color:var(--p-color);">0 / <span id="p-goal">170</span>g</span>
+            </div>
+            <div class="bar-track"><div id="p-bar" class="bar-fill" style="background:var(--p-color);width:0%;"></div></div>
+          </div>
+          <div>
+            <div class="flex justify-between items-baseline mb-1">
+              <span class="text-xs font-600" style="color:var(--f-color);">F 脂質</span>
+              <span id="f-val" class="mono text-xs font-600" style="color:var(--f-color);">0 / <span id="f-goal">95</span>g</span>
+            </div>
+            <div class="bar-track"><div id="f-bar" class="bar-fill" style="background:var(--f-color);width:0%;"></div></div>
+          </div>
+          <div>
+            <div class="flex justify-between items-baseline mb-1">
+              <span class="text-xs font-600" style="color:var(--c-color);">C 炭水化物</span>
+              <span id="c-val" class="mono text-xs font-600" style="color:var(--c-color);">0 / <span id="c-goal">491</span>g</span>
+            </div>
+            <div class="bar-track"><div id="c-bar" class="bar-fill" style="background:var(--c-color);width:0%;"></div></div>
+          </div>
+          <div>
+            <div class="flex justify-between items-baseline mb-1">
+              <span class="text-xs font-600" style="color:var(--w-color);">W 水分</span>
+              <span id="w-val" class="mono text-xs font-600" style="color:var(--w-color);">0 / <span id="w-goal">4.0</span>L</span>
+            </div>
+            <div class="bar-track"><div id="w-bar" class="bar-fill" style="background:var(--w-color);width:0%;"></div></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- QUICK ADD -->
+<div class="px-4 mb-2">
+  <div class="flex items-center justify-between mb-2">
+    <span class="sec-label">クイック追加</span>
+    <div class="flex items-center gap-2">
+      <button id="sort-toggle-btn" onclick="toggleSortMode()" class="flex items-center gap-1 text-xs font-600 px-3 py-1.5 rounded-lg" style="background:var(--surface2);color:var(--muted);border:1px solid var(--border);">
+        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="15" y2="12"/><line x1="3" y1="18" x2="9" y2="18"/></svg>
+        並び替え
+      </button>
+      <button onclick="openCustomModal()" class="flex items-center gap-1 text-xs font-600 px-3 py-1.5 rounded-lg" style="background:var(--accent-dim);color:var(--accent);border:1px solid rgba(34,211,165,0.3);">
+        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+        追加
+      </button>
+    </div>
+  </div>
+  <div id="sort-banner">☰ ドラッグして並び替え・カテゴリ間も移動できます — 完了したら「並び替え」を再タップ</div>
+  <div id="cat-container"></div>
+</div>
+
+<!-- HISTORY -->
+<div class="px-4 mt-5">
+  <div class="flex items-center justify-between mb-3">
+    <span class="sec-label">本日の食事履歴</span>
+    <span id="hist-count" class="mono text-xs font-600 px-2 py-0.5 rounded-full" style="background:var(--surface2);color:var(--muted);">0件</span>
+  </div>
+  <div id="history-list" class="space-y-2"></div>
+  <div id="empty-state" class="text-center py-10" style="color:var(--muted);">
+    <div class="text-3xl mb-2">🍽️</div>
+    <div class="text-sm">まだ食事が記録されていません</div>
+    <div class="text-xs mt-1">クイック追加かカスタム追加で記録しましょう</div>
+  </div>
+</div>
+
+<!-- ===== MODALS ===== -->
+
+<!-- Quick Add / Amount Modal -->
+<div id="amount-modal" class="modal-bg" onclick="if(event.target===this)closeAmountModal()">
+  <div class="modal-sheet">
+    <div class="flex items-center justify-between mb-4">
+      <h3 id="amount-modal-title" class="font-700 text-base">量を入力</h3>
+      <button onclick="closeAmountModal()" class="w-8 h-8 flex items-center justify-center rounded-full" style="background:var(--surface2);color:var(--muted);">✕</button>
+    </div>
+    <div id="amount-modal-info" class="text-xs mb-4 p-3 rounded-xl" style="background:var(--surface2);color:var(--muted);"></div>
+    <div class="mb-4">
+      <label class="text-xs mb-2 block" style="color:var(--muted);">摂取量</label>
+      <div class="num-stepper">
+        <button class="step-btn" id="amt-minus-btn">−</button>
+        <input id="amount-input" type="number" class="inp text-center mono font-700 text-lg" style="max-width:110px;" value="100" min="1">
+        <button class="step-btn" id="amt-plus-btn">＋</button>
+        <span id="amount-unit-label" class="text-sm" style="color:var(--muted);">g</span>
+      </div>
+      <div id="amount-preview" class="mt-2 text-xs" style="color:var(--muted);"></div>
+    </div>
+    <button onclick="confirmAmount()" class="w-full py-3.5 rounded-xl font-700 text-sm mb-3" style="background:var(--accent);color:#000;">追加する</button>
+    <button onclick="openEditQuickModal(amountModalIdx); closeAmountModal();" class="w-full py-2.5 rounded-xl text-xs font-600" style="background:var(--surface2);color:var(--muted);border:1px solid var(--border);">
+      ⚙ この食品の設定を編集する
+    </button>
+  </div>
+</div>
+
+<!-- Edit Quick Item Modal -->
+<div id="edit-quick-modal" class="modal-bg" onclick="if(event.target===this)closeEditQuickModal()">
+  <div class="modal-sheet">
+    <div class="flex items-center justify-between mb-4">
+      <h3 class="font-700 text-base">食品設定を編集</h3>
+      <button onclick="closeEditQuickModal()" class="w-8 h-8 flex items-center justify-center rounded-full" style="background:var(--surface2);color:var(--muted);">✕</button>
+    </div>
+    <div class="space-y-3">
+      <div class="grid grid-cols-[64px_1fr] gap-3">
+        <div>
+          <label class="text-xs mb-1 block" style="color:var(--muted);">絵文字</label>
+          <input id="eq-emoji" type="text" class="inp text-center" style="font-size:22px;padding:6px;" maxlength="4" placeholder="🍽️">
+        </div>
+        <div>
+          <label class="text-xs mb-1 block" style="color:var(--muted);">名前</label>
+          <input id="eq-name" type="text" class="inp" placeholder="食品名">
+        </div>
+      </div>
+      <div>
+        <label class="text-xs mb-1 block" style="color:var(--muted);">カテゴリ</label>
+        <select id="eq-category" class="inp"></select>
+      </div>
+      <div>
+        <label class="text-xs mb-1 block" style="color:var(--muted);">備考（クイック表示に小さく出ます）</label>
+        <input id="eq-note" type="text" class="inp" placeholder="例: 朝専用 / プロテイン入り">
+      </div>
+      <div class="grid grid-cols-2 gap-3">
+        <div>
+          <label class="text-xs mb-1 block" style="color:var(--muted);">単位ラベル</label>
+          <input id="eq-unit" type="text" class="inp" placeholder="例: 100g / 1パック">
+        </div>
+        <div>
+          <label class="text-xs mb-1 block" style="color:var(--muted);">基準量 (数値)</label>
+          <input id="eq-baseAmt" type="number" class="inp mono" placeholder="100" min="1">
+        </div>
+      </div>
+      <div>
+        <label class="text-xs mb-1 block" style="color:var(--muted);">±ボタンの増減幅</label>
+        <input id="eq-step" type="number" class="inp mono" placeholder="10" min="1">
+      </div>
+      <div class="grid grid-cols-2 gap-3">
+        <div>
+          <label class="text-xs mb-1 block" style="color:var(--muted);">カロリー (kcal)</label>
+          <input id="eq-cal" type="number" class="inp mono" placeholder="0" min="0">
+        </div>
+        <div>
+          <label class="text-xs mb-1 block" style="color:var(--p-color);">P (g)</label>
+          <input id="eq-p" type="number" class="inp mono" placeholder="0" min="0">
+        </div>
+        <div>
+          <label class="text-xs mb-1 block" style="color:var(--f-color);">F (g)</label>
+          <input id="eq-f" type="number" class="inp mono" placeholder="0" min="0">
+        </div>
+        <div>
+          <label class="text-xs mb-1 block" style="color:var(--c-color);">C (g)</label>
+          <input id="eq-c" type="number" class="inp mono" placeholder="0" min="0">
+        </div>
+      </div>
+      <div>
+        <label class="text-xs mb-1 block" style="color:var(--w-color);">水分 (L) ※水のみ記録する食品の場合</label>
+        <input id="eq-w" type="number" class="inp mono" placeholder="0" min="0" step="0.1">
+      </div>
+    </div>
+    <div class="grid grid-cols-2 gap-3 mt-5">
+      <button onclick="closeEditQuickModal()" class="py-3 rounded-xl text-sm font-600" style="background:var(--surface2);color:var(--muted);border:1px solid var(--border);">キャンセル</button>
+      <button onclick="saveEditQuick()" class="py-3 rounded-xl font-700 text-sm" style="background:var(--accent);color:#000;">保存する</button>
+    </div>
+    <button onclick="confirmRemoveQuick(editQuickIdx)" class="w-full mt-3 py-2.5 rounded-xl text-xs font-600" style="background:rgba(239,68,68,0.1);color:var(--danger);border:1px solid rgba(239,68,68,0.2);">
+      一覧から削除する
+    </button>
+  </div>
+</div>
+
+<!-- Custom Add Modal -->
+<div id="custom-modal" class="modal-bg" onclick="if(event.target===this)closeCustomModal()">
+  <div class="modal-sheet">
+    <div class="flex items-center justify-between mb-5">
+      <h3 class="font-700 text-base">カスタム食品を追加</h3>
+      <button onclick="closeCustomModal()" class="w-8 h-8 flex items-center justify-center rounded-full" style="background:var(--surface2);color:var(--muted);">✕</button>
+    </div>
+    <div class="space-y-3">
+      <div class="grid grid-cols-[64px_1fr] gap-3">
+        <div>
+          <label class="text-xs mb-1 block" style="color:var(--muted);">絵文字</label>
+          <input id="c-emoji" type="text" class="inp text-center" style="font-size:22px;padding:6px;" maxlength="4" placeholder="🍽️">
+        </div>
+        <div>
+          <label class="text-xs mb-1 block" style="color:var(--muted);">メニュー名 *</label>
+          <input id="c-name" type="text" class="inp" placeholder="例: ゆで卵">
+        </div>
+      </div>
+      <div>
+        <label class="text-xs mb-1 block" style="color:var(--muted);">備考</label>
+        <input id="c-note" type="text" class="inp" placeholder="任意">
+      </div>
+      <div class="grid grid-cols-2 gap-3">
+        <div>
+          <label class="text-xs mb-1 block" style="color:var(--muted);">カロリー (kcal) *</label>
+          <input id="c-cal" type="number" class="inp mono" placeholder="0" min="0">
+        </div>
+        <div>
+          <label class="text-xs mb-1 block" style="color:var(--p-color);">P (g)</label>
+          <input id="c-p" type="number" class="inp mono" placeholder="0" min="0">
+        </div>
+        <div>
+          <label class="text-xs mb-1 block" style="color:var(--f-color);">F (g)</label>
+          <input id="c-f" type="number" class="inp mono" placeholder="0" min="0">
+        </div>
+        <div>
+          <label class="text-xs mb-1 block" style="color:var(--c-color);">C (g)</label>
+          <input id="c-c" type="number" class="inp mono" placeholder="0" min="0">
+        </div>
+      </div>
+      <div>
+        <label class="text-xs mb-1 block" style="color:var(--w-color);">水分 (L)</label>
+        <input id="c-w" type="number" class="inp mono" placeholder="0" min="0" step="0.1">
+      </div>
+      <div>
+        <label class="text-xs mb-1 block" style="color:var(--muted);">追加先カテゴリ</label>
+        <select id="c-category" class="inp"></select>
+      </div>
+      <div class="flex items-center gap-2 pt-1">
+        <input id="c-save-quick" type="checkbox" class="w-4 h-4 accent-[#22D3A5]" checked>
+        <label for="c-save-quick" class="text-xs" style="color:var(--muted);">クイック追加一覧にも保存する</label>
+      </div>
+    </div>
+    <div class="grid grid-cols-2 gap-3 mt-5">
+      <button onclick="closeCustomModal()" class="py-3 rounded-xl text-sm font-600" style="background:var(--surface2);color:var(--muted);border:1px solid var(--border);">キャンセル</button>
+      <button onclick="addCustomItem()" class="py-3 rounded-xl font-700 text-sm" style="background:var(--accent);color:#000;">追加する</button>
+    </div>
+  </div>
+</div>
+
+<!-- Goal Setting Modal -->
+<div id="goal-modal" class="modal-bg" onclick="if(event.target===this)closeGoalModal()">
+  <div class="modal-sheet">
+    <div class="flex items-center justify-between mb-5">
+      <h3 class="font-700 text-base">1日の目標設定</h3>
+      <button onclick="closeGoalModal()" class="w-8 h-8 flex items-center justify-center rounded-full" style="background:var(--surface2);color:var(--muted);">✕</button>
+    </div>
+    <div class="space-y-3">
+      <div>
+        <label class="text-xs mb-1 block" style="color:var(--muted);">カロリー目標 (kcal)</label>
+        <input id="g-cal" type="number" class="inp mono" placeholder="3500">
+      </div>
+      <div class="grid grid-cols-3 gap-3">
+        <div>
+          <label class="text-xs mb-1 block" style="color:var(--p-color);">P (g)</label>
+          <input id="g-p" type="number" class="inp mono" placeholder="170">
+        </div>
+        <div>
+          <label class="text-xs mb-1 block" style="color:var(--f-color);">F (g)</label>
+          <input id="g-f" type="number" class="inp mono" placeholder="95">
+        </div>
+        <div>
+          <label class="text-xs mb-1 block" style="color:var(--c-color);">C (g)</label>
+          <input id="g-c" type="number" class="inp mono" placeholder="491">
+        </div>
+      </div>
+      <div>
+        <label class="text-xs mb-1 block" style="color:var(--w-color);">W 水分目標 (L)</label>
+        <input id="g-w" type="number" class="inp mono" placeholder="4.0" step="0.1">
+      </div>
+    </div>
+    <div class="grid grid-cols-2 gap-3 mt-5">
+      <button onclick="closeGoalModal()" class="py-3 rounded-xl text-sm font-600" style="background:var(--surface2);color:var(--muted);border:1px solid var(--border);">キャンセル</button>
+      <button onclick="saveGoals()" class="py-3 rounded-xl font-700 text-sm" style="background:var(--accent);color:#000;">保存する</button>
+    </div>
+  </div>
+</div>
+
+<div id="toast"></div>
+
+<script>
+// ===== CONSTANTS =====
+const STORAGE_KEYS = {
+  history: 'fuel_history',
+  quick: 'fuel_quick',
+  categories: 'fuel_categories',
+  goals: 'fuel_goals',
+  histDate: 'fuel_hist_date',
+};
+const DEFAULT_GOALS = { cal: 3500, p: 170, f: 95, c: 491, w: 4.0 };
+
+const DEFAULT_CATEGORIES = [
+  { id: 'cat_set',     name: 'セット' },
+  { id: 'cat_supple',   name: 'サプリ' },
+  { id: 'cat_staple',   name: '主食類' },
+  { id: 'cat_snack',    name: '間食類' },
+  { id: 'cat_dish',     name: 'おかず類' },
+  { id: 'cat_other',    name: 'その他' },
+];
+
+const DEFAULT_QUICK = [
+  // ●セット
+  { id: 'set_morning', name: '朝セット',   unit: '1食',     baseAmt: 1,   step: 1,  cal: 873, p: 44.7, f: 30.5, c: 106.7, w: 0, emoji: '🌅', note: '', category: 'cat_set' },
+  { id: 'set_evening', name: '夕セット',   unit: '1食',     baseAmt: 1,   step: 1,  cal: 734, p: 37.4, f: 20.5, c: 105.8, w: 0, emoji: '🌆', note: '', category: 'cat_set' },
+  { id: 'set_training', name: 'トレセット', unit: '1食',    baseAmt: 1,   step: 1,  cal: 478, p: 29.8, f: 2,    c: 89.7,  w: 0, emoji: '💪', note: '', category: 'cat_set' },
+
+  // ●サプリ
+  { id: 'eaa',       name: 'EAA',         unit: '9g',    baseAmt: 9,   step: 1,  cal: 20,  p: 5,    f: 0,   c: 0,    w: 0, emoji: '💊', note: '', category: 'cat_supple' },
+  { id: 'protein',   name: 'プロテイン',   unit: '30g',   baseAmt: 30,  step: 5,  cal: 116, p: 21.5, f: 2,   c: 3.7,  w: 0, emoji: '🥤', note: '', category: 'cat_supple' },
+  { id: 'creatine',  name: 'クレアチン',   unit: '5g',    baseAmt: 5,   step: 1,  cal: 0,   p: 0,    f: 0,   c: 0,    w: 0, emoji: '⚪', note: '', category: 'cat_supple' },
+  { id: 'md',        name: 'MD',          unit: '20g',   baseAmt: 20,  step: 5,  cal: 76,  p: 0,    f: 0,   c: 19.1, w: 0, emoji: '🟡', note: '', category: 'cat_supple' },
+  { id: 'citric',    name: 'クエン酸',     unit: '3g',    baseAmt: 3,   step: 1,  cal: 0,   p: 0,    f: 0,   c: 0,    w: 0, emoji: '⚪', note: '', category: 'cat_supple' },
+
+  // ●主食類
+  { id: 'oatmeal',   name: 'オートミール', unit: '100g',  baseAmt: 100, step: 10, cal: 365, p: 13,   f: 6.5, c: 66,   w: 0, emoji: '🌾', note: '', category: 'cat_staple' },
+  { id: 'barley_rice', name: '麦ごはん',  unit: '250g',  baseAmt: 250, step: 50, cal: 358, p: 7.9,  f: 2.4, c: 76,   w: 0, emoji: '🍚', note: '', category: 'cat_staple' },
+  { id: 'white_rice', name: '白ごはん',   unit: '250g',  baseAmt: 250, step: 50, cal: 390, p: 6.3,  f: 0.8, c: 92.8, w: 0, emoji: '🍚', note: '', category: 'cat_staple' },
+  { id: 'pack_rice', name: 'パックライス', unit: '200g',  baseAmt: 200, step: 50, cal: 300, p: 4.6,  f: 0,   c: 70,   w: 0, emoji: '🍙', note: '', category: 'cat_staple' },
+
+  // ●間食類
+  { id: 'youkan',    name: '羊羹',         unit: '60g',   baseAmt: 60,  step: 10, cal: 171, p: 2,    f: 0,   c: 40.8, w: 0, emoji: '🍡', note: '', category: 'cat_snack' },
+  { id: 'banana',    name: 'バナナ',       unit: '90g',   baseAmt: 90,  step: 10, cal: 85,  p: 1,    f: 0.2, c: 20.3, w: 0, emoji: '🍌', note: '', category: 'cat_snack' },
+  { id: 'boiled_egg', name: 'ゆで卵',      unit: '1個',   baseAmt: 1,   step: 1,  cal: 68,  p: 6.3,  f: 5.2, c: 0.2,  w: 0, emoji: '🥚', note: '', category: 'cat_snack' },
+  { id: 'cold_sweetpotato', name: '冷さつまいも', unit: '100g', baseAmt: 100, step: 10, cal: 151, p: 1.4, f: 0.2, c: 37.5, w: 0, emoji: '🍠', note: '', category: 'cat_snack' },
+  { id: 'dried_sweetpotato', name: '干し芋', unit: '70g', baseAmt: 70,  step: 10, cal: 204, p: 1.7,  f: 0.2, c: 48.9, w: 0, emoji: '🍠', note: '', category: 'cat_snack' },
+  { id: 'mitarashi', name: 'みたらし団子', unit: '1本',   baseAmt: 1,   step: 1,  cal: 122, p: 1.5,  f: 0.3, c: 28.2, w: 0, emoji: '🍡', note: '', category: 'cat_snack' },
+  { id: 'mochi',     name: '切り餅',       unit: '50g',   baseAmt: 50,  step: 10, cal: 118, p: 2,    f: 0.3, c: 26.8, w: 0, emoji: '🍘', note: '', category: 'cat_snack' },
+  { id: 'mixed_nuts', name: 'ミックスナッツ', unit: '100g', baseAmt: 100, step: 10, cal: 665, p: 18.2, f: 57,  c: 19.8, w: 0, emoji: '🥜', note: '', category: 'cat_snack' },
+  { id: 'choco',     name: 'チョコレート効果', unit: '1枚', baseAmt: 1,  step: 1,  cal: 29,  p: 0.7,  f: 2.3, c: 1.8,  w: 0, emoji: '🍫', note: '', category: 'cat_snack' },
+
+  // ●おかず類
+  { id: 'chicken_tomato', name: '鶏胸肉のトマト煮込み', unit: '260g', baseAmt: 260, step: 20, cal: 275, p: 26,  f: 7,   c: 26,   w: 0, emoji: '🍗', note: '', category: 'cat_dish' },
+  { id: 'saba',      name: 'さばの塩焼き', unit: '1食',  baseAmt: 1,   step: 1,  cal: 257, p: 14.3, f: 18.8, c: 7.6,  w: 0, emoji: '🐟', note: '', category: 'cat_dish' },
+  { id: 'tuna_can',  name: 'ツナ缶',       unit: '70g',  baseAmt: 70,  step: 10, cal: 60,  p: 12.6, f: 0.4, c: 1.6,  w: 0, emoji: '🐟', note: '', category: 'cat_dish' },
+  { id: 'natto',     name: '納豆',         unit: '45g',  baseAmt: 45,  step: 5,  cal: 83,  p: 6.6,  f: 4.1, c: 6.8,  w: 0, emoji: '🫘', note: '', category: 'cat_dish' },
+  { id: 'chicken_hamburg', name: 'チキンハンバーグ', unit: '69g', baseAmt: 69, step: 10, cal: 114, p: 5.9, f: 5,   c: 11.3, w: 0, emoji: '🍔', note: '', category: 'cat_dish' },
+  { id: 'edamame',   name: '枝豆',         unit: '100g', baseAmt: 100, step: 10, cal: 159, p: 3,    f: 7.6, c: 10.6, w: 0, emoji: '🫛', note: '', category: 'cat_dish' },
+  { id: 'chickpea',  name: 'ひよこ豆',     unit: '100g', baseAmt: 100, step: 10, cal: 170, p: 9.5,  f: 2.5, c: 27.3, w: 0, emoji: '🫘', note: '', category: 'cat_dish' },
+  { id: 'avocado',   name: 'アボカド',     unit: '100g', baseAmt: 100, step: 10, cal: 176, p: 2.1,  f: 17.5, c: 7.9, w: 0, emoji: '🥑', note: '', category: 'cat_dish' },
+  { id: 'blueberry', name: 'ブルーベリー', unit: '100g', baseAmt: 100, step: 10, cal: 49,  p: 0.5,  f: 0.1, c: 12.9, w: 0, emoji: '🫐', note: '', category: 'cat_dish' },
+
+  // ●その他
+  { id: 'evoo',      name: 'EVOO',        unit: '100g', baseAmt: 100, step: 10, cal: 921, p: 0,    f: 100, c: 0,    w: 0, emoji: '🫒', note: '', category: 'cat_other' },
+  { id: 'milk',      name: '牛乳',         unit: '200ml', baseAmt: 200, step: 50, cal: 108, p: 7,    f: 2,   c: 13,   w: 0.2, emoji: '🥛', note: '', category: 'cat_other' },
+  { id: 'yogurt',    name: 'ヨーグルト',   unit: '100g', baseAmt: 100, step: 10, cal: 45,  p: 3.9,  f: 0,   c: 7,    w: 0, emoji: '🥣', note: '', category: 'cat_other' },
+  { id: 'greek_yogurt', name: 'ギリシャヨーグルト', unit: '1個', baseAmt: 1, step: 1, cal: 63, p: 11.8, f: 0.2, c: 3.5, w: 0, emoji: '🥣', note: '', category: 'cat_other' },
+  { id: 'cottage_cheese', name: 'カッテージチーズ', unit: '100g', baseAmt: 100, step: 10, cal: 114, p: 17.6, f: 4, c: 1.5, w: 0, emoji: '🧀', note: '', category: 'cat_other' },
+  { id: 'honey',     name: 'はちみつ',     unit: '100g', baseAmt: 100, step: 10, cal: 311, p: 0,    f: 0.8, c: 75,   w: 0, emoji: '🍯', note: '', category: 'cat_other' },
+];
+
+// ===== STATE =====
+let state = {
+  goals: { ...DEFAULT_GOALS },
+  history: [],
+  quick: [],
+  categories: [],
+};
+let sortMode = false;
+let amountModalIdx = -1;
+let editQuickIdx = -1;
+
+// ===== STORAGE =====
+function load() {
+  const g = localStorage.getItem(STORAGE_KEYS.goals);
+  if (g) state.goals = { ...DEFAULT_GOALS, ...JSON.parse(g) };
+
+  const cats = localStorage.getItem(STORAGE_KEYS.categories);
+  state.categories = cats ? JSON.parse(cats) : DEFAULT_CATEGORIES.map(x => ({...x}));
+
+  const q = localStorage.getItem(STORAGE_KEYS.quick);
+  state.quick = q ? JSON.parse(q) : DEFAULT_QUICK.map(x => ({...x}));
+  // migrate: ensure fields exist
+  state.quick = state.quick.map(item => ({
+    step: 10, w: 0, note: '', category: state.categories[0]?.id || 'cat_set', ...item
+  }));
+
+  const savedDate = localStorage.getItem(STORAGE_KEYS.histDate);
+  const today = getTodayKey();
+  if (savedDate === today) {
+    const h = localStorage.getItem(STORAGE_KEYS.history);
+    state.history = h ? JSON.parse(h) : [];
+  } else {
+    state.history = [];
+    localStorage.setItem(STORAGE_KEYS.histDate, today);
+    saveHistory();
+  }
+}
+function saveHistory() { localStorage.setItem(STORAGE_KEYS.history, JSON.stringify(state.history)); }
+function saveQuick() { localStorage.setItem(STORAGE_KEYS.quick, JSON.stringify(state.quick)); }
+function saveCategories() { localStorage.setItem(STORAGE_KEYS.categories, JSON.stringify(state.categories)); }
+function saveGoalsStore() { localStorage.setItem(STORAGE_KEYS.goals, JSON.stringify(state.goals)); }
+function getTodayKey() { return new Date().toISOString().split('T')[0]; }
+
+// ===== COMPUTED =====
+function totals() {
+  return state.history.reduce((acc, item) => ({
+    cal: acc.cal + (item.cal||0),
+    p:   acc.p   + (item.p  ||0),
+    f:   acc.f   + (item.f  ||0),
+    c:   acc.c   + (item.c  ||0),
+    w:   acc.w   + (item.w  ||0),
+  }), { cal:0, p:0, f:0, c:0, w:0 });
+}
+
+function todayLoggedIds() {
+  const set = new Set();
+  state.history.forEach(h => { if (h.quickId) set.add(h.quickId); });
+  return set;
+}
+
+// ===== RENDER: SUMMARY =====
+function renderSummary() {
+  const t = totals();
+  const g = state.goals;
+
+  const circumference = 2 * Math.PI * 56;
+  const calPct = Math.min(t.cal / g.cal, 1);
+  const ring = document.getElementById('cal-ring');
+  ring.style.strokeDasharray = circumference;
+  ring.style.strokeDashoffset = circumference * (1 - calPct);
+  const over = t.cal > g.cal;
+  ring.style.stroke = over ? 'var(--danger)' : 'var(--accent)';
+
+  document.getElementById('cal-display').textContent = Math.round(t.cal);
+  document.getElementById('cal-display').style.color = over ? 'var(--danger)' : 'var(--text)';
+  const pct = Math.round(t.cal / g.cal * 100);
+  document.getElementById('cal-pct').textContent = pct + '%';
+  document.getElementById('cal-pct').style.color = over ? 'var(--danger)' : 'var(--accent)';
+
+  const remain = g.cal - t.cal;
+  const remainEl = document.getElementById('cal-remain');
+  remainEl.textContent = over ? '+' + Math.abs(Math.round(remain)) : Math.round(remain);
+  remainEl.style.color = over ? 'var(--danger)' : 'var(--accent)';
+  document.getElementById('cal-remain-label').textContent = over ? 'kcal オーバー' : 'kcal 残り';
+
+  const calBar = document.getElementById('cal-bar');
+  calBar.style.width = Math.min(pct, 100) + '%';
+  calBar.style.background = over ? 'var(--danger)' : 'var(--accent)';
+
+  const rounded = x => Number.isInteger(x) ? x : x.toFixed(1);
+  [['p', t.p, g.p], ['f', t.f, g.f], ['c', t.c, g.c]].forEach(([id, val, goal]) => {
+    const ov = val > goal;
+    const pct2 = Math.min(val / goal, 1) * 100;
+    document.getElementById(id+'-bar').style.width = pct2 + '%';
+    document.getElementById(id+'-bar').style.background = ov ? 'var(--danger)' : `var(--${id}-color)`;
+    document.getElementById(id+'-val').innerHTML = `${rounded(val)} / <span id="${id}-goal">${rounded(goal)}</span>g`;
+    document.getElementById(id+'-val').style.color = ov ? 'var(--danger)' : `var(--${id}-color)`;
+  });
+  document.getElementById('p-goal').textContent = state.goals.p;
+  document.getElementById('f-goal').textContent = state.goals.f;
+  document.getElementById('c-goal').textContent = state.goals.c;
+
+  // Water
+  const wVal = Math.round(t.w * 10) / 10;
+  const wGoal = state.goals.w;
+  const wOver = wVal > wGoal;
+  const wPct = Math.min(wVal / wGoal, 1) * 100;
+  document.getElementById('w-bar').style.width = wPct + '%';
+  document.getElementById('w-bar').style.background = wOver ? 'var(--danger)' : 'var(--w-color)';
+  document.getElementById('w-val').innerHTML = `${wVal} / <span id="w-goal">${wGoal}</span>L`;
+  document.getElementById('w-val').style.color = wOver ? 'var(--danger)' : 'var(--w-color)';
+  document.getElementById('w-goal').textContent = wGoal;
+}
+
+// ===== RENDER: QUICK ADD (CATEGORIZED) =====
+function renderQuick() {
+  const container = document.getElementById('cat-container');
+  container.innerHTML = '';
+  const loggedIds = todayLoggedIds();
+
+  state.categories.forEach((cat) => {
+    const items = state.quick.filter(q => q.category === cat.id);
+
+    const block = document.createElement('div');
+    block.className = 'cat-block';
+    block.dataset.catId = cat.id;
+
+    // Header
+    const header = document.createElement('div');
+    header.className = 'cat-header';
+    header.innerHTML = `
+      <div class="cat-name">
+        ${sortMode
+          ? `<input type="text" class="cat-name-input" value="${cat.name}" data-cat-id="${cat.id}">`
+          : `<span>${cat.name}</span>`}
+        <span class="cat-count">(${items.length})</span>
+      </div>
+      ${sortMode && state.categories.length > 1 ? `<div class="cat-del-btn" data-cat-id="${cat.id}">✕</div>` : ''}
+    `;
+    block.appendChild(header);
+
+    if (sortMode) {
+      header.querySelector('.cat-name-input')?.addEventListener('change', (e) => {
+        const c = state.categories.find(c => c.id === cat.id);
+        if (c) { c.name = e.target.value.trim() || c.name; saveCategories(); }
+      });
+      header.querySelector('.cat-del-btn')?.addEventListener('click', () => deleteCategory(cat.id));
+    }
+
+    // Drop zone / grid
+    const grid = document.createElement('div');
+    grid.className = 'grid grid-cols-2 gap-2 cat-drop-zone';
+    grid.dataset.catId = cat.id;
+
+    if (items.length === 0 && sortMode) {
+      grid.innerHTML = `<div class="col-span-2 text-center text-xs py-3" style="color:var(--muted);border:1.5px dashed var(--border);border-radius:10px;">ここにドロップ</div>`;
+    }
+
+    items.forEach((item) => {
+      const idx = state.quick.indexOf(item);
+      const isLogged = loggedIds.has(item.id);
+      const div = document.createElement('div');
+      div.className = 'quick-btn' + (isLogged ? ' today' : '');
+      div.dataset.idx = idx;
+
+      if (sortMode) {
+        div.setAttribute('draggable', 'true');
+        div.addEventListener('dragstart', dragStart);
+        div.addEventListener('dragend', dragEnd);
+        div.addEventListener('touchstart', touchStart, { passive: true });
+        div.addEventListener('touchmove', touchMove, { passive: false });
+        div.addEventListener('touchend', touchEnd);
+      }
+
+      div.innerHTML = `
+        <div class="today-check">✓</div>
+        ${sortMode ? `<div class="drag-handle-icon" style="flex-shrink:0;">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
+            <line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/>
+          </svg>
+        </div>` : ''}
+        <span style="font-size:20px;flex-shrink:0;">${item.emoji || '🍽️'}</span>
+        <div class="min-w-0 flex-1">
+          <div class="font-600 text-sm leading-tight truncate">${item.name}</div>
+          <div class="text-xs" style="color:var(--muted);">${item.unit}</div>
+          ${item.note ? `<div class="quick-note">${item.note}</div>` : ''}
+        </div>
+        ${!sortMode ? `<div class="instant-add-btn" data-instant-idx="${idx}" title="基準量でワンタップ追加">＋</div>` : ''}
+      `;
+
+      if (!sortMode) {
+        div.addEventListener('click', (e) => {
+          if (e.target.closest('.instant-add-btn')) return;
+          openAmountModal(idx);
+        });
+        div.querySelector('.instant-add-btn')?.addEventListener('click', (e) => {
+          e.stopPropagation();
+          instantAdd(idx);
+        });
+      }
+      grid.appendChild(div);
+    });
+
+    block.appendChild(grid);
+    container.appendChild(block);
+
+    if (sortMode) {
+      // Category-level drop target (for dropping items into this category, even empty area)
+      block.addEventListener('dragover', (e) => { e.preventDefault(); block.classList.add('cat-drag-over'); });
+      block.addEventListener('dragleave', () => block.classList.remove('cat-drag-over'));
+      block.addEventListener('drop', (e) => { e.preventDefault(); block.classList.remove('cat-drag-over'); dropOnCategory(cat.id); });
+    }
+  });
+
+  // Add category button (only in sort mode)
+  if (sortMode) {
+    const addBtn = document.createElement('div');
+    addBtn.className = 'add-cat-btn';
+    addBtn.textContent = '＋ カテゴリを追加';
+    addBtn.onclick = addCategory;
+    container.appendChild(addBtn);
+  }
+}
+
+function renderHistory() {
+  const list = document.getElementById('history-list');
+  const empty = document.getElementById('empty-state');
+  list.innerHTML = '';
+
+  if (state.history.length === 0) {
+    empty.style.display = '';
+    document.getElementById('hist-count').textContent = '0件';
+    return;
+  }
+  empty.style.display = 'none';
+  document.getElementById('hist-count').textContent = state.history.length + '件';
+
+  state.history.forEach((item, idx) => {
+    const div = document.createElement('div');
+    div.className = 'hist-item';
+    const wTag = item.w ? `<span class="text-xs" style="color:var(--w-color);">W${item.w}L</span>` : '';
+    div.innerHTML = `
+      <div class="flex-1 min-w-0">
+        <div class="flex items-center gap-2">
+          <span style="font-size:15px;">${item.emoji || '🍽️'}</span>
+          <span class="font-600 text-sm truncate">${item.name}</span>
+          ${item.note ? `<span class="text-xs px-1.5 py-0.5 rounded-full flex-shrink-0" style="background:rgba(255,255,255,0.06);color:var(--muted);">${item.note}</span>` : ''}
+          ${item.amountNote ? `<span class="text-xs px-1.5 py-0.5 rounded-full flex-shrink-0" style="background:var(--accent-dim);color:var(--accent);">${item.amountNote}</span>` : ''}
+        </div>
+        <div class="flex items-center gap-3 mt-1 flex-wrap">
+          <span class="mono text-xs font-700" style="color:var(--accent);">${item.cal} kcal</span>
+          <span class="text-xs" style="color:var(--p-color);">P${item.p}</span>
+          <span class="text-xs" style="color:var(--f-color);">F${item.f}</span>
+          <span class="text-xs" style="color:var(--c-color);">C${item.c}</span>
+          ${wTag}
+          <span class="text-xs ml-auto" style="color:var(--muted);">${item.time}</span>
+        </div>
+      </div>
+      <button onclick="deleteHistory(${idx})" class="w-8 h-8 flex items-center justify-center rounded-full flex-shrink-0" style="background:rgba(239,68,68,0.1);color:var(--danger);">✕</button>
+    `;
+    list.appendChild(div);
+  });
+}
+
+function render() {
+  renderSummary();
+  renderQuick();
+  renderHistory();
+}
+
+// ===== TODAY LABEL =====
+function setTodayLabel() {
+  const d = new Date();
+  const days = ['日','月','火','水','木','金','土'];
+  document.getElementById('today-label').textContent =
+    `${d.getMonth()+1}月${d.getDate()}日（${days[d.getDay()]}）`;
+}
+
+// ===== AMOUNT MODAL =====
+function openAmountModal(idx) {
+  amountModalIdx = idx;
+  const item = state.quick[idx];
+  document.getElementById('amount-modal-title').textContent = item.name + ' を追加';
+  document.getElementById('amount-modal-info').innerHTML = `
+    <div class="font-600 text-sm mb-1.5">${item.emoji || '🍽️'} ${item.name}
+      <span style="color:var(--muted);font-weight:400;"> (基準: ${item.unit})</span>
+    </div>
+    ${item.note ? `<div class="text-xs mb-1.5" style="color:var(--muted);">${item.note}</div>` : ''}
+    <div class="flex gap-3 flex-wrap">
+      <span style="color:var(--accent);">${item.cal} kcal</span>
+      <span style="color:var(--p-color);">P ${item.p}g</span>
+      <span style="color:var(--f-color);">F ${item.f}g</span>
+      <span style="color:var(--c-color);">C ${item.c}g</span>
+      ${item.w ? `<span style="color:var(--w-color);">W ${item.w}L</span>` : ''}
+    </div>
+  `;
+  const input = document.getElementById('amount-input');
+  input.value = item.baseAmt;
+  document.getElementById('amount-unit-label').textContent = item.unit.replace(/[0-9.]/g,'') || '単位';
+  document.getElementById('amt-minus-btn').onclick = () => adjustAmount(-(item.step || 10));
+  document.getElementById('amt-plus-btn').onclick  = () => adjustAmount(+(item.step || 10));
+  updateAmountPreview();
+  document.getElementById('amount-modal').classList.add('open');
+}
+
+function closeAmountModal() {
+  document.getElementById('amount-modal').classList.remove('open');
+  amountModalIdx = -1;
+}
+
+function adjustAmount(delta) {
+  const input = document.getElementById('amount-input');
+  const val = parseFloat(input.value) || 0;
+  input.value = Math.max(1, val + delta);
+  updateAmountPreview();
+}
+
+document.getElementById('amount-input').addEventListener('input', updateAmountPreview);
+
+function updateAmountPreview() {
+  if (amountModalIdx < 0) return;
+  const item = state.quick[amountModalIdx];
+  const amt = parseFloat(document.getElementById('amount-input').value) || 0;
+  const ratio = amt / item.baseAmt;
+  const r = x => Math.round((x||0) * ratio * 10) / 10;
+  document.getElementById('amount-preview').innerHTML =
+    `換算: <span style="color:var(--accent);">${r(item.cal)} kcal</span> ` +
+    `P<span style="color:var(--p-color);">${r(item.p)}g</span> ` +
+    `F<span style="color:var(--f-color);">${r(item.f)}g</span> ` +
+    `C<span style="color:var(--c-color);">${r(item.c)}g</span>` +
+    (item.w ? ` W<span style="color:var(--w-color);">${r(item.w)}L</span>` : '');
+}
+
+function confirmAmount() {
+  if (amountModalIdx < 0) return;
+  const item = state.quick[amountModalIdx];
+  const amt = parseFloat(document.getElementById('amount-input').value) || item.baseAmt;
+  const ratio = amt / item.baseAmt;
+  const r = x => Math.round((x||0) * ratio * 10) / 10;
+  const amountNote = amt !== item.baseAmt ? `${amt}${item.unit.replace(/[0-9.]/g,'')}` : '';
+  addToHistory({
+    name: item.name, cal: r(item.cal), p: r(item.p), f: r(item.f), c: r(item.c), w: r(item.w),
+    emoji: item.emoji || '🍽️', note: item.note || '', amountNote, quickId: item.id,
+  });
+  closeAmountModal();
+  showToast(item.name + ' を追加しました ✓');
+}
+
+// Instant add at base amount — one tap, no modal
+function instantAdd(idx) {
+  const item = state.quick[idx];
+  if (!item) return;
+  addToHistory({
+    name: item.name, cal: item.cal, p: item.p, f: item.f, c: item.c, w: item.w || 0,
+    emoji: item.emoji || '🍽️', note: item.note || '', amountNote: '', quickId: item.id,
+  });
+  showToast(item.name + ' (' + item.unit + ') を追加しました ✓');
+}
+
+// ===== CATEGORY SELECT (for modals) =====
+function populateCategorySelect(selectEl, selectedId) {
+  selectEl.innerHTML = '';
+  state.categories.forEach(cat => {
+    const opt = document.createElement('option');
+    opt.value = cat.id;
+    opt.textContent = cat.name;
+    if (cat.id === selectedId) opt.selected = true;
+    selectEl.appendChild(opt);
+  });
+}
+
+// ===== EDIT QUICK MODAL =====
+function openEditQuickModal(idx) {
+  editQuickIdx = idx;
+  const item = state.quick[idx];
+
+  populateCategorySelect(document.getElementById('eq-category'), item.category);
+
+  document.getElementById('eq-emoji').value   = item.emoji || '🍽️';
+  document.getElementById('eq-name').value    = item.name;
+  document.getElementById('eq-note').value    = item.note || '';
+  document.getElementById('eq-unit').value    = item.unit;
+  document.getElementById('eq-baseAmt').value = item.baseAmt;
+  document.getElementById('eq-step').value    = item.step || 10;
+  document.getElementById('eq-cal').value     = item.cal;
+  document.getElementById('eq-p').value       = item.p;
+  document.getElementById('eq-f').value       = item.f;
+  document.getElementById('eq-c').value       = item.c;
+  document.getElementById('eq-w').value       = item.w || 0;
+
+  document.getElementById('edit-quick-modal').classList.add('open');
+}
+
+function closeEditQuickModal() {
+  document.getElementById('edit-quick-modal').classList.remove('open');
+  editQuickIdx = -1;
+}
+
+function saveEditQuick() {
+  if (editQuickIdx < 0) return;
+  const item = state.quick[editQuickIdx];
+  item.emoji    = document.getElementById('eq-emoji').value.trim()       || '🍽️';
+  item.name     = document.getElementById('eq-name').value.trim()        || item.name;
+  item.note     = document.getElementById('eq-note').value.trim();
+  item.category = document.getElementById('eq-category').value           || item.category;
+  item.unit     = document.getElementById('eq-unit').value.trim()        || item.unit;
+  item.baseAmt  = parseFloat(document.getElementById('eq-baseAmt').value) || item.baseAmt;
+  item.step     = parseFloat(document.getElementById('eq-step').value)    || 10;
+  item.cal      = parseFloat(document.getElementById('eq-cal').value)     || item.cal;
+  item.p        = parseFloat(document.getElementById('eq-p').value)       || 0;
+  item.f        = parseFloat(document.getElementById('eq-f').value)       || 0;
+  item.c        = parseFloat(document.getElementById('eq-c').value)       || 0;
+  item.w        = parseFloat(document.getElementById('eq-w').value)       || 0;
+  saveQuick();
+  closeEditQuickModal();
+  render();
+  showToast('設定を保存しました');
+}
+
+function confirmRemoveQuick(idx) {
+  if (!confirm(`「${state.quick[idx].name}」を一覧から削除しますか？`)) return;
+  state.quick.splice(idx, 1);
+  saveQuick();
+  closeEditQuickModal();
+  renderQuick();
+}
+
+// ===== HISTORY =====
+function addToHistory(entry) {
+  const now = new Date();
+  const hh = String(now.getHours()).padStart(2,'0');
+  const mm = String(now.getMinutes()).padStart(2,'0');
+  state.history.push({ ...entry, time: `${hh}:${mm}`, id: Date.now() });
+  saveHistory();
+  render();
+}
+
+function deleteHistory(idx) {
+  state.history.splice(idx, 1);
+  saveHistory();
+  render();
+  showToast('削除しました');
+}
+
+// ===== CUSTOM MODAL =====
+function openCustomModal() {
+  populateCategorySelect(document.getElementById('c-category'), state.categories[0]?.id);
+  document.getElementById('custom-modal').classList.add('open');
+}
+function closeCustomModal() {
+  document.getElementById('custom-modal').classList.remove('open');
+  ['c-emoji','c-name','c-note','c-cal','c-p','c-f','c-c','c-w'].forEach(id => document.getElementById(id).value = '');
+  document.getElementById('c-save-quick').checked = true;
+}
+
+function addCustomItem() {
+  const emoji = document.getElementById('c-emoji').value.trim() || '🍽️';
+  const name  = document.getElementById('c-name').value.trim();
+  const note  = document.getElementById('c-note').value.trim();
+  const cal   = parseFloat(document.getElementById('c-cal').value) || 0;
+  const p     = parseFloat(document.getElementById('c-p').value)   || 0;
+  const f     = parseFloat(document.getElementById('c-f').value)   || 0;
+  const c     = parseFloat(document.getElementById('c-c').value)   || 0;
+  const w     = parseFloat(document.getElementById('c-w').value)   || 0;
+  const category = document.getElementById('c-category').value || state.categories[0]?.id;
+  if (!name || (cal <= 0 && w <= 0)) { alert('メニュー名とカロリー（または水分量）を入力してください'); return; }
+  const newId = 'custom_' + Date.now();
+  if (document.getElementById('c-save-quick').checked) {
+    state.quick.push({ id: newId, name, unit: '1食', baseAmt: 1, step: 1, cal, p, f, c, w, emoji, note, category });
+    saveQuick();
+  }
+  addToHistory({ name, cal, p, f, c, w, emoji, note, quickId: document.getElementById('c-save-quick').checked ? newId : undefined });
+  closeCustomModal();
+  showToast(name + ' を追加しました ✓');
+}
+
+// ===== GOAL MODAL =====
+function openGoalModal() {
+  document.getElementById('g-cal').value = state.goals.cal;
+  document.getElementById('g-p').value   = state.goals.p;
+  document.getElementById('g-f').value   = state.goals.f;
+  document.getElementById('g-c').value   = state.goals.c;
+  document.getElementById('g-w').value   = state.goals.w;
+  document.getElementById('goal-modal').classList.add('open');
+}
+function closeGoalModal() { document.getElementById('goal-modal').classList.remove('open'); }
+function saveGoals() {
+  state.goals = {
+    cal: parseFloat(document.getElementById('g-cal').value) || DEFAULT_GOALS.cal,
+    p:   parseFloat(document.getElementById('g-p').value)   || DEFAULT_GOALS.p,
+    f:   parseFloat(document.getElementById('g-f').value)   || DEFAULT_GOALS.f,
+    c:   parseFloat(document.getElementById('g-c').value)   || DEFAULT_GOALS.c,
+    w:   parseFloat(document.getElementById('g-w').value)   || DEFAULT_GOALS.w,
+  };
+  saveGoalsStore();
+  closeGoalModal();
+  render();
+  showToast('目標を保存しました');
+}
+
+// ===== CATEGORY MGMT =====
+function addCategory() {
+  const name = prompt('新しいカテゴリ名を入力してください', '');
+  if (!name || !name.trim()) return;
+  const id = 'cat_' + Date.now();
+  state.categories.push({ id, name: name.trim() });
+  saveCategories();
+  renderQuick();
+}
+
+function deleteCategory(catId) {
+  if (state.categories.length <= 1) { alert('最後のカテゴリは削除できません'); return; }
+  const itemsInCat = state.quick.filter(q => q.category === catId).length;
+  const msg = itemsInCat > 0
+    ? `このカテゴリには${itemsInCat}件の食品があります。削除すると最初のカテゴリに移動します。削除しますか？`
+    : 'このカテゴリを削除しますか？';
+  if (!confirm(msg)) return;
+  const fallbackId = state.categories.find(c => c.id !== catId)?.id;
+  state.quick.forEach(q => { if (q.category === catId) q.category = fallbackId; });
+  state.categories = state.categories.filter(c => c.id !== catId);
+  saveCategories();
+  saveQuick();
+  renderQuick();
+}
+
+// ===== SORT MODE =====
+function toggleSortMode() {
+  sortMode = !sortMode;
+  const btn = document.getElementById('sort-toggle-btn');
+  const banner = document.getElementById('sort-banner');
+  if (sortMode) {
+    btn.style.color = 'var(--accent)';
+    btn.style.borderColor = 'var(--accent)';
+    btn.style.background = 'var(--accent-dim)';
+    banner.classList.add('visible');
+  } else {
+    btn.style.color = '';
+    btn.style.borderColor = '';
+    btn.style.background = '';
+    banner.classList.remove('visible');
+  }
+  renderQuick();
+}
+
+// ===== DRAG SORT (Desktop) — supports cross-category move =====
+let dragSrcIdx = null;
+
+function dragStart(e) {
+  if (!sortMode) return;
+  dragSrcIdx = parseInt(e.currentTarget.dataset.idx);
+  e.currentTarget.classList.add('dragging');
+  e.dataTransfer.effectAllowed = 'move';
+}
+function dragEnd(e) {
+  e.currentTarget.classList.remove('dragging');
+  document.querySelectorAll('.quick-btn, .cat-block').forEach(b => b.classList.remove('drag-over','cat-drag-over'));
+  dragSrcIdx = null;
+}
+// When dropped directly on the category block (covers empty space / between items)
+function dropOnCategory(catId) {
+  if (dragSrcIdx === null) return;
+  const moved = state.quick.splice(dragSrcIdx, 1)[0];
+  moved.category = catId;
+  state.quick.push(moved); // append to end; will appear at end of that category
+  saveQuick();
+  renderQuick();
+  showToast(`「${moved.name}」を移動しました`);
+}
+
+// ===== TOUCH SORT (Mobile) — supports cross-category move =====
+let touchDragIdx = null;
+
+function touchStart(e) {
+  if (!sortMode) return;
+  touchDragIdx = parseInt(e.currentTarget.dataset.idx);
+  e.currentTarget.classList.add('dragging');
+}
+
+function touchMove(e) {
+  if (!sortMode || touchDragIdx === null) return;
+  e.preventDefault();
+  const touch = e.touches[0];
+  document.querySelectorAll('.quick-btn').forEach(el => el.classList.remove('drag-over'));
+  document.querySelectorAll('.cat-block').forEach(el => el.classList.remove('cat-drag-over'));
+  const el = document.elementFromPoint(touch.clientX, touch.clientY);
+  if (!el) return;
+  const targetBtn = el.closest('.quick-btn');
+  const targetCat = el.closest('.cat-block');
+  if (targetBtn && parseInt(targetBtn.dataset.idx) !== touchDragIdx) {
+    targetBtn.classList.add('drag-over');
+  } else if (targetCat) {
+    targetCat.classList.add('cat-drag-over');
+  }
+}
+
+function touchEnd(e) {
+  if (!sortMode || touchDragIdx === null) return;
+  const touch = e.changedTouches[0];
+  const el = document.elementFromPoint(touch.clientX, touch.clientY);
+  if (el) {
+    const targetBtn = el.closest('.quick-btn');
+    const targetCat = el.closest('.cat-block');
+    if (targetBtn) {
+      const targetIdx = parseInt(targetBtn.dataset.idx);
+      if (!isNaN(targetIdx) && targetIdx !== touchDragIdx) {
+        const moved = state.quick.splice(touchDragIdx, 1)[0];
+        const targetItem = state.quick[targetIdx] || null;
+        // Reinsert near target, adopting target's category
+        moved.category = targetItem ? targetItem.category : moved.category;
+        const insertAt = targetItem ? state.quick.indexOf(targetItem) : state.quick.length;
+        state.quick.splice(insertAt, 0, moved);
+        saveQuick();
+      }
+    } else if (targetCat) {
+      const catId = targetCat.dataset.catId;
+      const moved = state.quick.splice(touchDragIdx, 1)[0];
+      moved.category = catId;
+      state.quick.push(moved);
+      saveQuick();
+    }
+  }
+  document.querySelectorAll('.quick-btn, .cat-block').forEach(b => b.classList.remove('dragging','drag-over','cat-drag-over'));
+  touchDragIdx = null;
+  renderQuick();
+}
+
+// Desktop: also allow dropping directly on another item (reorder within/across category)
+document.addEventListener('dragover', (e) => {
+  const btn = e.target.closest && e.target.closest('.quick-btn');
+  if (btn && sortMode) {
+    e.preventDefault();
+    document.querySelectorAll('.quick-btn').forEach(b => b.classList.remove('drag-over'));
+    btn.classList.add('drag-over');
+  }
+});
+document.addEventListener('drop', (e) => {
+  const btn = e.target.closest && e.target.closest('.quick-btn');
+  if (btn && sortMode && dragSrcIdx !== null) {
+    e.preventDefault();
+    e.stopPropagation();
+    const targetIdx = parseInt(btn.dataset.idx);
+    if (targetIdx !== dragSrcIdx) {
+      const moved = state.quick.splice(dragSrcIdx, 1)[0];
+      const targetItem = state.quick[targetIdx] || null;
+      moved.category = targetItem ? targetItem.category : moved.category;
+      const insertAt = targetItem ? state.quick.indexOf(targetItem) : state.quick.length;
+      state.quick.splice(insertAt, 0, moved);
+      saveQuick();
+      renderQuick();
+    }
+  }
+});
+
+// ===== TOAST =====
+let toastTimer;
+function showToast(msg) {
+  const t = document.getElementById('toast');
+  t.textContent = msg;
+  t.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => t.classList.remove('show'), 2200);
+}
+
+// ===== INIT =====
+load();
+setTodayLabel();
+render();
+</script>
+</body>
+</html>
